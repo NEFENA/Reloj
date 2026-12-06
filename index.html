@@ -13,14 +13,12 @@
 <link rel="manifest" id="appManifest">
 <title>Reloj de Arena</title>
 <script>
-// Manifest autocontenido: icono.jpg se carga desde la misma carpeta del repositorio.
 (() => {
   const root = new URL('./', location.href);
   const icon = new URL('icono.jpg', root).href;
   const manifest = {id:root.href,name:'Reloj de Arena',short_name:'Reloj de Arena',start_url:root.href,scope:root.href,display:'standalone',background_color:'#0e1119',theme_color:'#0e1119',icons:[{src:icon,sizes:'any',type:'image/jpeg',purpose:'any'}]};
   function publish(){document.getElementById('appManifest').href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify(manifest));}
   publish();
-  // Declara las dimensiones reales del JPG si está disponible; no requiere archivos extra.
   const img=new Image();img.onload=()=>{manifest.icons[0].sizes=img.naturalWidth+'x'+img.naturalHeight;publish();};img.src=icon;
 })();
 </script>
@@ -93,13 +91,30 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
   const MIN_SECONDS = 10;
   let state = 'READY';                 // READY | RUNNING | PAUSED | ALARM
   let totalDurationMs = 10000, remainingMs = 10000;
-  let lastFrame = performance.now(), holding = false;
+  let endTime = 0;                     // Timestamp real de finalización
+  let holding = false;
   let tilt = 0, targetTilt = 0, deviceFlipped = false, gDir = 1, sensorEnabled = false;
-  let relAcc = 0, alarmInterval = null;
+  let alarmInterval = null, bgCheckInterval = null, wakeLock = null;
 
   const canvas = $('sandCanvas'), ctx = canvas.getContext('2d');
   const hud = $('timeHud'), hudDigits = $('hudDigits');
   const hoursWheel = $('hoursWheel'), minutesWheel = $('minutesWheel'), secondsWheel = $('secondsWheel');
+
+  // ---------- Wake Lock (evita apagado automático de pantalla mientras corre) ----------
+  async function requestWakeLock() {
+    if ('wakeLock' in navigator && !wakeLock) {
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } catch (e) {}
+    }
+  }
+  function releaseWakeLock() {
+    if (wakeLock) {
+      wakeLock.release().catch(() => {});
+      wakeLock = null;
+    }
+  }
 
   // ---------- Selector de tiempo ----------
   const IH = 44;
@@ -114,7 +129,6 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
       el.appendChild(d); items.push(d);
     }
     let raf = 0, last = -1;
-    // Efecto tambor: cada número se inclina y se desvanece según su distancia al centro
     const paint = () => {
       raf = 0;
       const pos = el.scrollTop / IH;
@@ -173,16 +187,16 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 
   // ---------- Arena ----------
   const PAL = ['#e9c97e','#dcb862','#cfa650','#f1d99a','#c39a47','#e3c070'];
-  const g = new Uint8Array(GW * GH);   // 0 = vacío, n = color n (única fuente de verdad)
-  let fall = [];                       // granos en el aire
-  let N = 1;                           // total de granos
+  const g = new Uint8Array(GW * GH);
+  let fall = [];
+  let N = 1;
 
   const free = (x, y) => x >= 0 && x < GW && y > TOP && y < BOT && y !== NECK && ins[y * GW + x] === 1 && g[y * GW + x] === 0;
   const pass = (x, y) => x >= 0 && x < GW && y > TOP && y < BOT && ins[y * GW + x] === 1 && g[y * GW + x] === 0;
   const move = (idx, x, y) => { g[y * GW + x] = g[idx]; g[idx] = 0; };
 
   function fillSand() {
-    g.fill(0); fall = []; N = 0; relAcc = 0;
+    g.fill(0); fall = []; N = 0;
     for (let y = NECK - 1; y >= FILL_Y - 13; y--)
       for (let x = 0; x < GW; x++)
         if (ins[y * GW + x] && y >= FILL_Y - 12 + 12*Math.abs(x-57)/57 + 1.6*Math.sin(x*.13)) { g[y * GW + x] = 1 + ((Math.random() * PAL.length) | 0); N++; }
@@ -209,19 +223,16 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
           const a = tl || (Math.random() < 0.5 ? -1 : 1);
           if (free(x + a, ny)) { move(idx, x + a, ny); continue; }
           if (free(x - a, ny)) { move(idx, x - a, ny); continue; }
-          // Ángulo de reposo suave: deslizamiento de 2 celdas
           if (Math.random() < 0.5) {
             if (free(x + a, y) && free(x + 2 * a, ny)) { move(idx, x + 2 * a, ny); continue; }
             if (free(x - a, y) && free(x - 2 * a, ny)) { move(idx, x - 2 * a, ny); continue; }
           }
-          // Con el móvil inclinado, la superficie de la pila rueda hacia ese lado
           if (tl && !g[(y - d) * GW + x] && free(x + tl, y) && Math.random() < Math.abs(tilt) * 0.6) move(idx, x + tl, y);
         }
       }
     }
   }
 
-  // Suelta granos por el cuello: siempre en línea recta, el desvío solo depende de la inclinación
   function release(n) {
     const d = gDir;
     for (let i = 0; i < n; i++) {
@@ -239,6 +250,46 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
       const c = g[found]; g[found] = 0;
       fall.push({ x: 59.5 + (Math.random() < 0.5 ? 0 : 1), y: NECK + 0.5 + d * i * 0.6, vx: 0, vy: d * 0.8, c });
     }
+  }
+
+  // Teletransporta granos directamente a la cámara inferior cuando el dispositivo estuvo bloqueado
+  function fastForwardSand(n) {
+    const d = gDir;
+    for (let i = 0; i < n; i++) {
+      let found = -1;
+      search:
+      for (let k = 1; k < NECK - TOP - 2; k++) {
+        const y = NECK - d * k, w = Math.floor(hw[y]);
+        for (let dx = 0; dx <= w; dx++) {
+          for (const x of [59 - dx, 60 + dx]) {
+            if (x >= 0 && x < GW && g[y * GW + x]) { found = y * GW + x; break search; }
+          }
+        }
+      }
+      if (found < 0) break;
+      const c = g[found]; g[found] = 0;
+
+      // Buscar espacio libre en el fondo de la cámara destino
+      const yStart = d === 1 ? BOT - 1 : TOP + 1;
+      const yEnd = d === 1 ? NECK : NECK;
+      let placed = false;
+      for (let y = yStart; y !== yEnd; y -= d) {
+        const w = Math.floor(hw[y]);
+        for (let dx = 0; dx <= w; dx++) {
+          const order = Math.random() < 0.5 ? [59 - dx, 60 + dx] : [60 + dx, 59 - dx];
+          for (const x of order) {
+            if (free(x, y)) {
+              g[y * GW + x] = c;
+              placed = true;
+              break;
+            }
+          }
+          if (placed) break;
+        }
+        if (placed) break;
+      }
+    }
+    fall = [];
   }
 
   function land(p) {
@@ -271,7 +322,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
     fall = out;
   }
 
-  // ---------- Render: cristal oscuro y arena dorada ----------
+  // ---------- Render ----------
   const VW=124,VH=216, OX=2, OY=4;
   let cs=1, sy=1;
   const back=document.createElement('canvas'),front=document.createElement('canvas');
@@ -321,8 +372,13 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
     if(navigator.vibrate)navigator.vibrate(0);
   }
   function triggerAlarm() {
+    if (state === 'ALARM') return;
     state = 'ALARM';
-    remainingMs=0;updateUI();
+    remainingMs = 0;
+    releaseWakeLock();
+    clearInterval(bgCheckInterval);
+    bgCheckInterval = null;
+    updateUI();
     $('alarmOverlay').classList.add('active');
     chime();
     if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 450]);
@@ -339,8 +395,8 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
   function onMotion(e) {
     const a = e.accelerationIncludingGravity;
     if (!a || a.x == null || a.y == null) return;
-    const ax = isIOS ? a.x : -a.x;      // + = lado derecho de la pantalla más bajo
-    const ay = isIOS ? -a.y : a.y;      // + = móvil en vertical normal
+    const ax = isIOS ? a.x : -a.x;
+    const ay = isIOS ? -a.y : a.y;
     targetTilt = Math.max(-1, Math.min(1, ax / 6));
     if (ay < -6.5) deviceFlipped = true; else if (ay > 6.5) deviceFlipped = false;
   }
@@ -360,7 +416,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
     $('sensorBtn').addEventListener('click', enableSensors);
   } else enableSensors();
 
-  // ---------- HUD (mantener presionado) ----------
+  // ---------- HUD ----------
   function formatTime(ms) {
     const t = Math.ceil(Math.max(0, ms) / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
     const p = n => String(n).padStart(2, '0');
@@ -372,10 +428,41 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
   function stopHold(e){const tap=holding&&e.type==='pointerup'&&performance.now()-pressStart<260&&Math.hypot(e.clientX-pressX,e.clientY-pressY)<15;holding=false;hud.classList.remove('visible');if(tap&&state==='READY')openPicker();}
   window.addEventListener('pointerup',stopHold);window.addEventListener('pointercancel',stopHold);
 
+  // ---------- Sincronización en tiempo real ----------
+  function syncClockAndSand() {
+    if (state !== 'RUNNING') return;
+    remainingMs = Math.max(0, endTime - Date.now());
+    updateHud();
+
+    const targetRemainingGrains = Math.round(N * (remainingMs / totalDurationMs));
+    const currentSrcGrains = countSrc();
+    const diff = currentSrcGrains - targetRemainingGrains;
+
+    if (diff > 25) {
+      // Hubo salto grande (pantalla bloqueada o cambio de pestaña)
+      fastForwardSand(diff);
+      for (let i = 0; i < 6; i++) stepCA();
+    } else if (diff > 0) {
+      // Flujo normal en primer plano
+      release(Math.min(diff, 6));
+    }
+
+    if (remainingMs <= 0) {
+      if (currentSrcGrains > 0) fastForwardSand(currentSrcGrains);
+      triggerAlarm();
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state === 'RUNNING') {
+      requestWakeLock();
+      syncClockAndSand();
+    }
+  });
+
   // ---------- Estados ----------
   function updateUI(){
     const visual=pickerOpen?previousState:state,ready=visual==='READY';
-    // El tiempo restante solo aparece al tocar el reloj durante la cuenta.
     $('btnEditTime').classList.toggle('hidden',visual==='RUNNING');
     $('readySection').classList.toggle('hidden',!ready);
     $('activeControls').classList.toggle('hidden',ready||visual==='ALARM');
@@ -385,39 +472,61 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
     $('pickerSection').classList.toggle('hidden',!pickerOpen);$('app').inert=pickerOpen;
     updateHud();resize();
   }
-  function openPicker(){if(pickerOpen||state==='ALARM')return;ensureAudio();enableSensors();previousState=state;pickerOpen=true;if(state==='RUNNING')state='PAUSED';updateUI();setSelection(Math.round(totalDurationMs/1000));}
-  function closePicker(){if(!pickerOpen)return;pickerOpen=false;state=previousState;lastFrame=performance.now();updateUI();}
+  function openPicker(){if(pickerOpen||state==='ALARM')return;ensureAudio();enableSensors();previousState=state;pickerOpen=true;if(state==='RUNNING'){state='PAUSED';releaseWakeLock();}updateUI();setSelection(Math.round(totalDurationMs/1000));}
+  function closePicker(){if(!pickerOpen)return;pickerOpen=false;state=previousState;if(state==='RUNNING'){endTime=Date.now()+remainingMs;requestWakeLock();}updateUI();}
   function fixTimer(){if(!pickerOpen)return;readWheels();totalDurationMs=remainingMs=selectionSeconds()*1000;pickerOpen=false;state='READY';gDir=1;fillSand();updateUI();}
-  function startTimer(){if(state!=='READY'||pickerOpen)return;ensureAudio();enableSensors();remainingMs=totalDurationMs;gDir=1;fillSand();state='RUNNING';lastFrame=performance.now();updateUI();}
-  function stopTimer(){state='READY';gDir=1;remainingMs=totalDurationMs;fillSand();updateUI();}
-  function resetToInitial(){state='READY';gDir=1;totalDurationMs=remainingMs=MIN_SECONDS*1000;fillSand();updateUI();}
+  function startTimer(){
+    if(state!=='READY'||pickerOpen)return;
+    ensureAudio();enableSensors();requestWakeLock();
+    remainingMs=totalDurationMs;
+    endTime=Date.now()+remainingMs;
+    gDir=1;fillSand();state='RUNNING';
+    clearInterval(bgCheckInterval);
+    bgCheckInterval=setInterval(syncClockAndSand, 500);
+    updateUI();
+  }
+  function stopTimer(){
+    state='READY';gDir=1;remainingMs=totalDurationMs;
+    releaseWakeLock();clearInterval(bgCheckInterval);bgCheckInterval=null;
+    fillSand();updateUI();
+  }
+  function resetToInitial(){
+    state='READY';gDir=1;totalDurationMs=remainingMs=MIN_SECONDS*1000;
+    releaseWakeLock();clearInterval(bgCheckInterval);bgCheckInterval=null;
+    fillSand();updateUI();
+  }
   $('btnEditTime').addEventListener('click',openPicker);$('btnFix').addEventListener('click',fixTimer);$('btnClosePicker').addEventListener('click',closePicker);
   $('pickerSection').addEventListener('click',e=>{if(e.target===$('pickerSection'))closePicker();});
   window.addEventListener('keydown',e=>{if(e.key==='Escape')closePicker();});
   $('btnPlay').addEventListener('click',startTimer);$('btnStop').addEventListener('click',stopTimer);$('btnReset').addEventListener('click',resetToInitial);
-  $('btnPause').addEventListener('click',()=>{if(state==='RUNNING'){state='PAUSED';updateUI();}});
-  $('btnResume').addEventListener('click',()=>{if(state==='PAUSED'){ensureAudio();state='RUNNING';lastFrame=performance.now();updateUI();}});
+  $('btnPause').addEventListener('click',()=>{
+    if(state==='RUNNING'){
+      remainingMs=Math.max(0,endTime-Date.now());
+      state='PAUSED';
+      releaseWakeLock();clearInterval(bgCheckInterval);bgCheckInterval=null;
+      updateUI();
+    }
+  });
+  $('btnResume').addEventListener('click',()=>{
+    if(state==='PAUSED'){
+      ensureAudio();requestWakeLock();
+      endTime=Date.now()+remainingMs;
+      state='RUNNING';
+      clearInterval(bgCheckInterval);
+      bgCheckInterval=setInterval(syncClockAndSand, 500);
+      updateUI();
+    }
+  });
 
   // ---------- Bucle ----------
-  function loop(now) {
-    const dt = Math.min(50, now - lastFrame); lastFrame = now;
+  function loop() {
     tilt += (targetTilt - tilt) * 0.15;
     gDir = (state === 'RUNNING' || state === 'PAUSED') && deviceFlipped ? -1 : 1;
 
-    if (state === 'RUNNING') {
-      relAcc += N * dt / totalDurationMs;
-      const n = Math.floor(relAcc);
-      if (n > 0) { relAcc -= n; release(n); }
-    }
+    syncClockAndSand();
     stepCA();
     stepFall();
 
-    if (state === 'RUNNING') {
-      const src = countSrc();
-      remainingMs = totalDurationMs * src / N;      // el tiempo sale de la arena que queda arriba
-      updateHud();
-      if (src === 0 && fall.length === 0) triggerAlarm();
-    }
     render();
     requestAnimationFrame(loop);
   }
