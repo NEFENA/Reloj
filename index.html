@@ -375,6 +375,8 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
   // ---------- Estados ----------
   function updateUI(){
     const visual=pickerOpen?previousState:state,ready=visual==='READY';
+    // El tiempo restante solo aparece al tocar el reloj durante la cuenta.
+    $('btnEditTime').classList.toggle('hidden',visual==='RUNNING');
     $('readySection').classList.toggle('hidden',!ready);
     $('activeControls').classList.toggle('hidden',ready||visual==='ALARM');
     $('runningButtons').classList.toggle('hidden',visual!=='RUNNING');
