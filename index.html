@@ -1,1240 +1,485 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Reloj de Arena Granular</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-
-    :root {
-      --bg-color: #0e0e10;
-      --wheel-bar: #1e1e22;
-      --green-btn: #25b874;
-      --orange-btn: #df9512;
-      --dark-btn: #242428;
-    }
-
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      background-color: var(--bg-color);
-      color: #f5f5f7;
-      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
-      overflow: hidden;
-      touch-action: manipulation;
-    }
-
-    .app-container {
-      width: 100%;
-      height: 100dvh;
-      max-width: 480px;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: center;
-      padding: max(18px, env(safe-area-inset-top)) 20px max(26px, env(safe-area-inset-bottom));
-      position: relative;
-    }
-
-    /* Barra superior limpia y centrada para evitar choque con botón cerrar */
-    .top-bar {
-      width: 100%;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 36px;
-      z-index: 20;
-    }
-
-    .sensor-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #d1d5db;
-      font-size: 12px;
-      font-weight: 500;
-      padding: 7px 14px;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    .sensor-pill.hidden {
-      display: none !important;
-    }
-
-    .sensor-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #9ca3af;
-    }
-
-    /* Área del reloj de arena */
-    .hourglass-stage {
-      position: relative;
-      flex: 1;
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-
-    .canvas-wrapper {
-      position: relative;
-      width: min(330px, 84vw);
-      height: min(440px, 54dvh);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: transform 0.65s cubic-bezier(0.34, 1.45, 0.64, 1);
-    }
-
-    #sandCanvas {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-
-    /* Visor de tiempo restante (solo visible mientras se mantiene presionado) */
-    .time-hud {
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      pointer-events: none;
-      opacity: 0;
-      transform: scale(0.94);
-      transition: opacity 0.15s ease, transform 0.15s ease;
-      z-index: 15;
-    }
-
-    .time-hud.visible {
-      opacity: 1;
-      transform: scale(1);
-    }
-
-    .time-hud-card {
-      background: rgba(14, 14, 17, 0.85);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      padding: 13px 26px;
-      border-radius: 22px;
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
-      text-align: center;
-    }
-
-    .time-hud-digits {
-      font-size: 32px;
-      font-weight: 600;
-      letter-spacing: 0.03em;
-      font-variant-numeric: tabular-nums;
-      color: #ffffff;
-    }
-
-    /* Selector tipo iPhone */
-    .picker-section {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 20px;
-      transition: opacity 0.25s ease;
-    }
-
-    .picker-section.hidden {
-      display: none !important;
-    }
-
-    .ios-picker-container {
-      position: relative;
-      width: 100%;
-      max-width: 360px;
-      height: 180px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 12px;
-      overflow: hidden;
-      mask-image: linear-gradient(to bottom, transparent 0%, black 24%, black 76%, transparent 100%);
-      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 24%, black 76%, transparent 100%);
-    }
-
-    .ios-picker-highlight {
-      position: absolute;
-      left: 6px;
-      right: 6px;
-      top: 50%;
-      height: 40px;
-      transform: translateY(-50%);
-      background-color: var(--wheel-bar);
-      border-radius: 12px;
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    .wheel-group {
-      position: relative;
-      z-index: 2;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      height: 100%;
-      flex: 1;
-    }
-
-    .wheel-scroller {
-      height: 180px;
-      width: 50px;
-      overflow-y: scroll;
-      scroll-snap-type: y mandatory;
-      scrollbar-width: none;
-      -ms-overflow-style: none;
-      padding: 70px 0;
-      text-align: right;
-    }
-
-    .wheel-scroller::-webkit-scrollbar {
-      display: none;
-    }
-
-    .wheel-item {
-      height: 40px;
-      line-height: 40px;
-      scroll-snap-align: center;
-      font-size: 23px;
-      font-weight: 400;
-      color: #6b7280;
-      padding-right: 6px;
-      font-variant-numeric: tabular-nums;
-      transition: color 0.1s ease, transform 0.1s ease;
-      cursor: pointer;
-    }
-
-    .wheel-item.active {
-      color: #ffffff;
-      font-weight: 500;
-      transform: scale(1.06);
-    }
-
-    .wheel-label {
-      font-size: 16px;
-      font-weight: 600;
-      color: #f3f4f6;
-      padding-left: 3px;
-      pointer-events: none;
-      white-space: nowrap;
-    }
-
-    /* Botones inferiores */
-    .controls-area {
-      width: 100%;
-      max-width: 360px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 62px;
-    }
-
-    .btn-single {
-      width: 100%;
-      height: 56px;
-      border: none;
-      border-radius: 999px;
-      font-size: 17px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.12s ease, filter 0.15s ease;
-    }
-
-    .btn-single:active, .btn-dual:active {
-      transform: scale(0.97);
-    }
-
-    .btn-start {
-      background-color: var(--green-btn);
-      color: #071910;
-      box-shadow: 0 8px 24px rgba(37, 184, 116, 0.25);
-    }
-
-    .dual-buttons {
-      width: 100%;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-    }
-
-    .dual-buttons.hidden {
-      display: none !important;
-    }
-
-    .btn-dual {
-      height: 54px;
-      border: none;
-      border-radius: 999px;
-      font-size: 17px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: transform 0.12s ease, opacity 0.15s ease;
-    }
-
-    .btn-secondary {
-      background-color: var(--dark-btn);
-      color: #e5e7eb;
-    }
-
-    .btn-amber {
-      background-color: var(--orange-btn);
-      color: #110c02;
-      box-shadow: 0 8px 22px rgba(223, 149, 18, 0.22);
-    }
-
-    /* Banner de Alarma */
-    .alarm-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(8, 8, 10, 0.86);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 50;
-      padding: 24px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.25s ease;
-    }
-
-    .alarm-overlay.active {
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .alarm-ring {
-      width: 84px;
-      height: 84px;
-      border-radius: 50%;
-      background: rgba(235, 179, 77, 0.15);
-      border: 2px solid #ebb34d;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-bottom: 20px;
-      animation: pulseAlarm 1.1s infinite ease-in-out;
-    }
-
-    @keyframes pulseAlarm {
-      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(235, 179, 77, 0.45); }
-      50% { transform: scale(1.08); box-shadow: 0 0 0 18px rgba(235, 179, 77, 0); }
-    }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Reloj de Arena Granular</title>
+<style>
+:root{--bg:#0c0d12;--wheel:#1e1e22;--green:#25b874;--orange:#df9512;--dark:#242428}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;width:100%;height:100%;background:var(--bg);color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;overflow:hidden;touch-action:manipulation}
+.app{width:100%;height:100dvh;max-width:480px;margin:0 auto;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:max(18px,env(safe-area-inset-top)) 20px max(26px,env(safe-area-inset-bottom))}
+.top-bar{width:100%;display:flex;justify-content:center;min-height:36px}
+.sensor-pill{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#d1d5db;font-size:12px;font-weight:500;padding:7px 14px;border-radius:999px;cursor:pointer}
+.sensor-dot{width:7px;height:7px;border-radius:50%;background:#9ca3af}
+.hidden{display:none!important}
+.stage{position:relative;flex:1;width:100%;display:flex;align-items:center;justify-content:center;cursor:pointer;min-height:0}
+.canvas-wrapper{width:min(330px,84vw,38dvh);aspect-ratio:120/168}
+#sandCanvas{width:100%;height:100%;display:block}
+.time-hud{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transform:scale(.94);transition:opacity .15s,transform .15s;z-index:15}
+.time-hud.visible{opacity:1;transform:scale(1)}
+.time-hud-card{background:rgba(14,14,17,.85);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);padding:13px 26px;border-radius:22px;box-shadow:0 18px 40px rgba(0,0,0,.65)}
+.time-hud-digits{font-size:32px;font-weight:600;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.picker-section{width:100%;display:flex;flex-direction:column;align-items:center;gap:20px}
+.ios-picker{position:relative;width:100%;max-width:360px;height:180px;display:flex;justify-content:space-between;align-items:center;padding:0 12px;overflow:hidden}
+.ios-highlight{position:absolute;left:6px;right:6px;top:50%;height:40px;transform:translateY(-50%);background:var(--wheel);border-radius:12px;pointer-events:none}
+.wheel-group{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;height:100%;flex:1}
+.wheel-scroller{height:180px;width:56px;overflow-y:scroll;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;padding:70px 0;text-align:right}
+.wheel-scroller::-webkit-scrollbar{display:none}
+.wheel-item{height:40px;line-height:40px;scroll-snap-align:center;font-size:23px;color:#fff;padding-right:6px;font-variant-numeric:tabular-nums;cursor:pointer;opacity:0;transform-origin:right center;will-change:transform,opacity;backface-visibility:hidden}
+.wheel-label{font-size:16px;font-weight:600;color:#f3f4f6;padding-left:3px;pointer-events:none;white-space:nowrap}
+.controls{width:100%;max-width:360px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:62px}
+.btn-single,.btn-dual{border:none;border-radius:999px;font-size:17px;font-weight:600;cursor:pointer;transition:transform .12s}
+.btn-single{width:100%;height:56px}
+.btn-dual{height:54px}
+.btn-single:active,.btn-dual:active{transform:scale(.97)}
+.btn-start{background:var(--green);color:#071910;box-shadow:0 8px 24px rgba(37,184,116,.25)}
+.dual{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.btn-secondary{background:var(--dark);color:#e5e7eb}
+.btn-amber{background:var(--orange);color:#110c02;box-shadow:0 8px 22px rgba(223,149,18,.22)}
+.alarm{position:fixed;inset:0;background:rgba(8,8,10,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:50;padding:24px;opacity:0;pointer-events:none;transition:opacity .25s}
+.alarm.active{opacity:1;pointer-events:auto}
+.alarm h2{font-size:24px;font-weight:600;margin:0 0 8px}
+.alarm p{font-size:14px;color:#a1a1aa;margin:0 0 28px}
+.alarm .btn-single{max-width:260px}
+.alarm-ring{width:84px;height:84px;border-radius:50%;background:rgba(235,179,77,.15);border:2px solid #ebb34d;display:flex;align-items:center;justify-content:center;margin-bottom:20px;animation:pulse 1.1s infinite ease-in-out}
+@keyframes pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(235,179,77,.45)}50%{transform:scale(1.08);box-shadow:0 0 0 18px rgba(235,179,77,0)}}
+</style>
 </head>
 <body>
-  <div class="app-container">
-    <!-- Barra superior centrada para activar sensores en iOS -->
-    <div class="top-bar">
-      <button id="sensorBtn" class="sensor-pill hidden" type="button">
-        <span class="sensor-dot"></span>
-        <span>Activar sensor de movimiento</span>
-      </button>
-    </div>
-
-    <!-- Reloj de Arena Central -->
-    <div class="hourglass-stage" id="hourglassStage">
-      <div class="canvas-wrapper" id="canvasWrapper">
-        <canvas id="sandCanvas" width="320" height="440"></canvas>
-      </div>
-
-      <!-- Visor flotante al mantener presionado (no pausa el tiempo) -->
-      <div class="time-hud" id="timeHud">
-        <div class="time-hud-card">
-          <div class="time-hud-digits" id="hudDigits">00:10</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Selector tipo iPhone (Visible en estado inicial) -->
-    <div class="picker-section" id="pickerSection">
-      <div class="ios-picker-container" id="iosPickerContainer">
-        <div class="ios-picker-highlight"></div>
-
-        <div class="wheel-group">
-          <div class="wheel-scroller" id="hoursWheel"></div>
-          <span class="wheel-label">horas</span>
-        </div>
-
-        <div class="wheel-group">
-          <div class="wheel-scroller" id="minutesWheel"></div>
-          <span class="wheel-label">minutos</span>
-        </div>
-
-        <div class="wheel-group">
-          <div class="wheel-scroller" id="secondsWheel"></div>
-          <span class="wheel-label">s</span>
-        </div>
-      </div>
-
-      <div class="controls-area">
-        <button id="btnStart" class="btn-single btn-start" type="button">Comenzar</button>
-      </div>
-    </div>
-
-    <!-- Controles en marcha o pausado -->
-    <div class="controls-area hidden" id="activeControlsArea">
-      <!-- Estado En Marcha: Parar y Pausar -->
-      <div class="dual-buttons" id="runningButtons">
-        <button id="btnStop" class="btn-dual btn-secondary" type="button">Parar</button>
-        <button id="btnPause" class="btn-dual btn-amber" type="button">Pausar</button>
-      </div>
-
-      <!-- Estado Pausado: Reiniciar y Reanudar -->
-      <div class="dual-buttons hidden" id="pausedButtons">
-        <button id="btnReset" class="btn-dual btn-secondary" type="button">Reiniciar</button>
-        <button id="btnResume" class="btn-dual btn-amber" type="button">Reanudar</button>
-      </div>
-    </div>
+<div class="app">
+  <div class="top-bar">
+    <button id="sensorBtn" class="sensor-pill hidden" type="button"><span class="sensor-dot"></span><span>Activar sensor de movimiento</span></button>
   </div>
 
-  <!-- Alarma cuando llega a cero -->
-  <div class="alarm-overlay" id="alarmOverlay">
-    <div class="alarm-ring">
-      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#ebb34d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-        <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-      </svg>
-    </div>
-    <h2 class="text-2xl font-semibold text-white mb-2">¡Tiempo completado!</h2>
-    <p class="text-sm text-zinc-400 mb-7">La arena ha terminado de caer</p>
-    <button id="btnDismissAlarm" class="btn-single btn-amber max-w-[260px]" type="button">Detener alarma</button>
+  <div class="stage" id="stage">
+    <div class="canvas-wrapper" id="wrap"><canvas id="sandCanvas"></canvas></div>
+    <div class="time-hud" id="timeHud"><div class="time-hud-card"><div class="time-hud-digits" id="hudDigits">00:10</div></div></div>
   </div>
 
-  <script>
-    (() => {
-      // =========================================================
-      // 1. ESTADO Y CONSTANTES DEL TEMPORIZADOR (MÍNIMO 10 SEGUNDOS)
-      // =========================================================
-      const MIN_SECONDS = 10;
-      let state = 'IDLE'; // 'IDLE' | 'RUNNING' | 'PAUSED' | 'ALARM'
-      let totalDurationMs = 10000;
-      let remainingMs = 10000;
-      let lastFrameTime = performance.now();
-      let isHoldingClock = false;
+  <div class="picker-section" id="pickerSection">
+    <div class="ios-picker">
+      <div class="ios-highlight"></div>
+      <div class="wheel-group"><div class="wheel-scroller" id="hoursWheel"></div><span class="wheel-label">horas</span></div>
+      <div class="wheel-group"><div class="wheel-scroller" id="minutesWheel"></div><span class="wheel-label">minutos</span></div>
+      <div class="wheel-group"><div class="wheel-scroller" id="secondsWheel"></div><span class="wheel-label">s</span></div>
+    </div>
+    <div class="controls"><button id="btnStart" class="btn-single btn-start" type="button">Comenzar</button></div>
+  </div>
 
-      // Orientación y gravedad
-      let tiltX = 0;           // -1 (izquierda) a +1 (derecha)
-      let targetTiltX = 0;
-      let isUpsideDown = false;
-      let flipCooldown = 0;
-      let sensorEnabled = false;
+  <div class="controls hidden" id="activeControls">
+    <div class="dual" id="runningButtons">
+      <button id="btnStop" class="btn-dual btn-secondary" type="button">Parar</button>
+      <button id="btnPause" class="btn-dual btn-amber" type="button">Pausar</button>
+    </div>
+    <div class="dual hidden" id="pausedButtons">
+      <button id="btnReset" class="btn-dual btn-secondary" type="button">Reiniciar</button>
+      <button id="btnResume" class="btn-dual btn-amber" type="button">Reanudar</button>
+    </div>
+  </div>
+</div>
 
-      // Elementos del DOM
-      const canvas = document.getElementById('sandCanvas');
-      const ctx = canvas.getContext('2d');
-      const canvasWrapper = document.getElementById('canvasWrapper');
-      const hourglassStage = document.getElementById('hourglassStage');
-      const timeHud = document.getElementById('timeHud');
-      const hudDigits = document.getElementById('hudDigits');
+<div class="alarm" id="alarmOverlay">
+  <div class="alarm-ring">
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#ebb34d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+  </div>
+  <h2>¡Tiempo completado!</h2>
+  <p>La arena ha terminado de caer</p>
+  <button id="btnDismissAlarm" class="btn-single btn-amber" type="button">Detener alarma</button>
+</div>
 
-      const pickerSection = document.getElementById('pickerSection');
-      const activeControlsArea = document.getElementById('activeControlsArea');
-      const runningButtons = document.getElementById('runningButtons');
-      const pausedButtons = document.getElementById('pausedButtons');
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const MIN_SECONDS = 10;
+  let state = 'IDLE';                 // IDLE | RUNNING | PAUSED | ALARM
+  let totalDurationMs = 10000, remainingMs = 10000;
+  let lastFrame = performance.now(), holding = false;
+  let tilt = 0, targetTilt = 0, deviceFlipped = false, gDir = 1, sensorEnabled = false;
+  let relAcc = 0, alarmInterval = null;
 
-      const btnStart = document.getElementById('btnStart');
-      const btnStop = document.getElementById('btnStop');
-      const btnPause = document.getElementById('btnPause');
-      const btnReset = document.getElementById('btnReset');
-      const btnResume = document.getElementById('btnResume');
+  const canvas = $('sandCanvas'), ctx = canvas.getContext('2d');
+  const hud = $('timeHud'), hudDigits = $('hudDigits');
+  const hoursWheel = $('hoursWheel'), minutesWheel = $('minutesWheel'), secondsWheel = $('secondsWheel');
 
-      const sensorBtn = document.getElementById('sensorBtn');
-      const alarmOverlay = document.getElementById('alarmOverlay');
-      const btnDismissAlarm = document.getElementById('btnDismissAlarm');
+  // ---------- Selector de tiempo ----------
+  const IH = 40;
+  let selH = 0, selM = 0, selS = MIN_SECONDS, touching = false;
 
-      const hoursWheel = document.getElementById('hoursWheel');
-      const minutesWheel = document.getElementById('minutesWheel');
-      const secondsWheel = document.getElementById('secondsWheel');
+  function populateWheel(el, max, init, cb) {
+    const items = [];
+    for (let i = 0; i <= max; i++) {
+      const d = document.createElement('div');
+      d.className = 'wheel-item'; d.textContent = i;
+      d.addEventListener('click', () => el.scrollTo({ top: i * IH, behavior: 'smooth' }));
+      el.appendChild(d); items.push(d);
+    }
+    let raf = 0, last = -1;
+    // Efecto tambor: cada número se inclina y se desvanece según su distancia al centro
+    const paint = () => {
+      raf = 0;
+      const pos = el.scrollTop / IH;
+      for (let i = 0; i <= max; i++) {
+        const it = items[i], dist = i - pos, a = Math.abs(dist);
+        if (a > 3.2) { if (!it._h) { it.style.opacity = 0; it._h = 1; } continue; }
+        it._h = 0;
+        const ang = Math.max(-80, Math.min(80, dist * -28));
+        it.style.transform = 'perspective(280px) rotateX(' + ang.toFixed(1) + 'deg) scale(' + (1 - a * 0.035).toFixed(3) + ')';
+        it.style.opacity = Math.pow(Math.max(0, 1 - a * 0.33), 1.5).toFixed(3);
+      }
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(paint);
+      const i = Math.max(0, Math.min(max, Math.round(el.scrollTop / IH)));
+      if (i !== last) { last = i; cb(i); }
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+    el.addEventListener('touchend', () => { touching = false; }, { passive: true });
+    el.addEventListener('touchcancel', () => { touching = false; }, { passive: true });
+    el._paint = paint;
+    el.scrollTop = init * IH;
+    paint(); onScroll();
+  }
+  function syncDuration() {
+    if (state !== 'IDLE') return;
+    const s = Math.max(MIN_SECONDS, selH * 3600 + selM * 60 + selS);
+    totalDurationMs = remainingMs = s * 1000;
+    updateHud();
+  }
+  function enforceMin() {
+    if (selH * 3600 + selM * 60 + selS < MIN_SECONDS) {
+      selH = 0; selM = 0; selS = MIN_SECONDS;
+      hoursWheel.scrollTo({ top: 0, behavior: 'smooth' });
+      minutesWheel.scrollTo({ top: 0, behavior: 'smooth' });
+      secondsWheel.scrollTo({ top: MIN_SECONDS * IH, behavior: 'smooth' });
+    }
+  }
+  let snapT = null;
+  function settle() {
+    if (touching) { snapT = setTimeout(settle, 120); return; }
+    enforceMin(); syncDuration();
+  }
+  function interact() {
+    if (state !== 'IDLE') return;
+    syncDuration();
+    clearTimeout(snapT);
+    snapT = setTimeout(settle, 220);
+  }
+  function restoreWheels() {
+    hoursWheel.scrollTop = selH * IH; minutesWheel.scrollTop = selM * IH; secondsWheel.scrollTop = selS * IH;
+    hoursWheel._paint(); minutesWheel._paint(); secondsWheel._paint();
+  }
+  populateWheel(hoursWheel, 23, 0, v => { if (state === 'IDLE') { selH = v; interact(); } });
+  populateWheel(minutesWheel, 59, 0, v => { if (state === 'IDLE') { selM = v; interact(); } });
+  populateWheel(secondsWheel, 59, MIN_SECONDS, v => { if (state === 'IDLE') { selS = v; interact(); } });
 
-      // =========================================================
-      // 2. SELECTOR TIPO IPHONE (HORAS / MINUTOS / SEGUNDOS)
-      // =========================================================
-      const ITEM_HEIGHT = 40;
-      let selectedHours = 0;
-      let selectedMinutes = 0;
-      let selectedSeconds = 10;
+  // ---------- Geometría del cristal ----------
+  const GW = 120, GH = 168, TOP = 6, BOT = GH - 7, NECK = GH >> 1;
+  const HWMAX = 56, HWCAP = 33, HWNECK = 2.5, FUNNEL = 0.62, FILL_Y = 38;
+  const hw = new Float32Array(GH);
+  const ins = new Uint8Array(GW * GH);
+  for (let y = TOP; y <= BOT; y++) {
+    const t = Math.min(1, Math.abs(y - NECK) / (NECK - TOP));
+    hw[y] = t < FUNNEL
+      ? HWNECK + (t / FUNNEL) * (HWMAX - HWNECK)
+      : HWCAP + (HWMAX - HWCAP) * Math.sin(((1 - t) / (1 - FUNNEL)) * Math.PI / 2);
+  }
+  for (let y = TOP + 1; y < BOT; y++)
+    for (let x = 0; x < GW; x++)
+      ins[y * GW + x] = Math.abs(x + 0.5 - GW / 2) <= hw[y] - 0.3 ? 1 : 0;
 
-      function populateWheel(container, maxVal, initialVal, onChange) {
-        container.innerHTML = '';
-        for (let i = 0; i <= maxVal; i++) {
-          const div = document.createElement('div');
-          div.className = 'wheel-item';
-          div.textContent = String(i);
-          div.dataset.value = String(i);
-          div.addEventListener('click', () => {
-            container.scrollTo({ top: i * ITEM_HEIGHT, behavior: 'smooth' });
-          });
-          container.appendChild(div);
-        }
+  // ---------- Arena ----------
+  const PAL = ['#e9c97e', '#dcb862', '#cfa650', '#f1d99a', '#c39a47', '#e3c070'];
+  const g = new Uint8Array(GW * GH);   // 0 = vacío, n = color n (única fuente de verdad)
+  let fall = [];                       // granos en el aire
+  let N = 1;                           // total de granos
 
-        function updateActiveItem() {
-          const index = Math.max(0, Math.min(maxVal, Math.round(container.scrollTop / ITEM_HEIGHT)));
-          const items = container.children;
-          for (let i = 0; i < items.length; i++) {
-            items[i].classList.toggle('active', i === index);
+  const free = (x, y) => x >= 0 && x < GW && y > TOP && y < BOT && y !== NECK && ins[y * GW + x] === 1 && g[y * GW + x] === 0;
+  const pass = (x, y) => x >= 0 && x < GW && y > TOP && y < BOT && ins[y * GW + x] === 1 && g[y * GW + x] === 0;
+  const move = (idx, x, y) => { g[y * GW + x] = g[idx]; g[idx] = 0; };
+
+  function fillSand() {
+    g.fill(0); fall = []; N = 0; relAcc = 0;
+    for (let y = NECK - 1; y >= FILL_Y; y--)
+      for (let x = 0; x < GW; x++)
+        if (ins[y * GW + x]) { g[y * GW + x] = 1 + ((Math.random() * PAL.length) | 0); N++; }
+  }
+
+  function countSrc() {
+    const y0 = gDir === 1 ? TOP + 1 : NECK + 1, y1 = gDir === 1 ? NECK : BOT;
+    let c = 0;
+    for (let y = y0; y < y1; y++) for (let x = 0; x < GW; x++) if (g[y * GW + x]) c++;
+    return c;
+  }
+
+  function stepCA() {
+    const d = gDir, tl = Math.abs(tilt) > 0.1 ? Math.sign(tilt) : 0;
+    const yStart = d === 1 ? BOT - 1 : TOP + 1, yEnd = d === 1 ? TOP : BOT;
+    for (let s = 0; s < 2; s++) {
+      for (let y = yStart; y !== yEnd; y -= d) {
+        if (y === NECK) continue;
+        const ltr = ((y + s) & 1) === 0, ny = y + d;
+        for (let i = 0; i < GW; i++) {
+          const x = ltr ? i : GW - 1 - i, idx = y * GW + x;
+          if (!g[idx]) continue;
+          if (free(x, ny)) { move(idx, x, ny); continue; }
+          const a = tl || (Math.random() < 0.5 ? -1 : 1);
+          if (free(x + a, ny)) { move(idx, x + a, ny); continue; }
+          if (free(x - a, ny)) { move(idx, x - a, ny); continue; }
+          // Ángulo de reposo suave: deslizamiento de 2 celdas
+          if (Math.random() < 0.5) {
+            if (free(x + a, y) && free(x + 2 * a, ny)) { move(idx, x + 2 * a, ny); continue; }
+            if (free(x - a, y) && free(x - 2 * a, ny)) { move(idx, x - 2 * a, ny); continue; }
           }
-          onChange(index);
-        }
-
-        container.addEventListener('scroll', updateActiveItem, { passive: true });
-        container.scrollTop = initialVal * ITEM_HEIGHT;
-        updateActiveItem();
-      }
-
-      function enforceMinimumDuration() {
-        const totalSec = selectedHours * 3600 + selectedMinutes * 60 + selectedSeconds;
-        if (totalSec < MIN_SECONDS) {
-          selectedHours = 0;
-          selectedMinutes = 0;
-          selectedSeconds = MIN_SECONDS;
-          hoursWheel.scrollTo({ top: 0, behavior: 'smooth' });
-          minutesWheel.scrollTo({ top: 0, behavior: 'smooth' });
-          secondsWheel.scrollTo({ top: MIN_SECONDS * ITEM_HEIGHT, behavior: 'smooth' });
+          // Con el móvil inclinado, la superficie de la pila rueda hacia ese lado
+          if (tl && !g[(y - d) * GW + x] && free(x + tl, y) && Math.random() < Math.abs(tilt) * 0.6) move(idx, x + tl, y);
         }
       }
+    }
+  }
 
-      function syncDurationFromWheels() {
-        const totalSec = selectedHours * 3600 + selectedMinutes * 60 + selectedSeconds;
-        const validSec = Math.max(MIN_SECONDS, totalSec);
-        totalDurationMs = validSec * 1000;
-        remainingMs = totalDurationMs;
-        updateHudText();
-      }
-
-      let snapTimeout = null;
-      function handleWheelInteraction() {
-        clearTimeout(snapTimeout);
-        snapTimeout = setTimeout(() => {
-          enforceMinimumDuration();
-          syncDurationFromWheels();
-        }, 160);
-        syncDurationFromWheels();
-      }
-
-      populateWheel(hoursWheel, 23, 0, (val) => {
-        selectedHours = val;
-        handleWheelInteraction();
-      });
-
-      populateWheel(minutesWheel, 59, 0, (val) => {
-        selectedMinutes = val;
-        handleWheelInteraction();
-      });
-
-      populateWheel(secondsWheel, 59, MIN_SECONDS, (val) => {
-        selectedSeconds = val;
-        handleWheelInteraction();
-      });
-
-      // =========================================================
-      // 3. SIMULACIÓN DE ARENA GRANULAR (CAÍDA NATURAL Y ORGÁNICA)
-      // =========================================================
-      const GW = 108;
-      const GH = 148;
-      const TOP_CAP_Y = 12;
-      const BOT_CAP_Y = 135;
-      const NECK_Y = 74;
-
-      const grid = new Uint8Array(GW * GH);
-      const colorGrid = new Uint8Array(GW * GH);
-      const halfWidthTable = new Int16Array(GH);
-      const PALETTE = ['#d99b38', '#eab656', '#c58327', '#f5cb76', '#b8741e', '#e3aa49'];
-
-      function computeGlassHalfWidth(y) {
-        const dy = Math.abs(y - NECK_Y);
-        const maxDy = NECK_Y - TOP_CAP_Y; // 62
-        const t = Math.min(1, dy / maxDy);
-        if (t < 0.42) {
-          // Cono embudo hacia el cuello
-          return Math.round(1.6 + (t / 0.42) * 28.4);
-        } else if (t < 0.78) {
-          // Ensanchamiento curvo del bulbo
-          const u = (t - 0.42) / 0.36;
-          return Math.round(30 + Math.sin(u * Math.PI * 0.5) * 14);
-        } else {
-          // Cierre curvo hacia la base/tapa
-          const u = (t - 0.78) / 0.22;
-          return Math.round(44 - u * u * 15);
-        }
-      }
-
-      for (let y = 0; y < GH; y++) {
-        halfWidthTable[y] = computeGlassHalfWidth(y);
-      }
-
-      function isInsideGlass(x, y) {
-        if (y <= TOP_CAP_Y || y >= BOT_CAP_Y) return false;
-        const hw = halfWidthTable[y];
-        return Math.abs(x - GW / 2) <= hw;
-      }
-
-      // Celdas disponibles en la cámara superior
-      const topChamberCells = [];
-      for (let y = NECK_Y - 1; y > TOP_CAP_Y + 6; y--) {
-        const hw = halfWidthTable[y];
-        const rowCells = [];
-        for (let x = Math.ceil(GW / 2 - hw); x <= Math.floor(GW / 2 + hw); x++) {
-          rowCells.push({ x, y });
-        }
-        // Ordenar de centro hacia afuera para relleno natural
-        rowCells.sort((a, b) => Math.abs(a.x - GW / 2) - Math.abs(b.x - GW / 2) + (Math.random() - 0.5) * 3);
-        topChamberCells.push(...rowCells);
-      }
-      const MAX_SAND_GRAINS = Math.floor(topChamberCells.length * 0.72);
-
-      // Granos en caída libre balística dentro de la cámara inferior
-      let fallingGrains = [];
-
-      function fillInitialSand(topRatio = 1) {
-        grid.fill(0);
-        colorGrid.fill(0);
-        fallingGrains = [];
-
-        const topTarget = Math.round(MAX_SAND_GRAINS * topRatio);
-        for (let i = 0; i < topTarget && i < topChamberCells.length; i++) {
-          const { x, y } = topChamberCells[i];
-          const idx = y * GW + x;
-          grid[idx] = 1;
-          colorGrid[idx] = 1 + ((x * 7 + y * 13 + i) % PALETTE.length);
-        }
-
-        const botTarget = MAX_SAND_GRAINS - topTarget;
-        let placed = 0;
-        for (let y = BOT_CAP_Y - 1; y > NECK_Y + 4 && placed < botTarget; y--) {
-          const hw = halfWidthTable[y];
-          for (let dx = 0; dx <= hw && placed < botTarget; dx++) {
-            const xs = dx === 0 ? [Math.floor(GW / 2)] : [Math.floor(GW / 2) - dx, Math.floor(GW / 2) + dx];
-            for (const x of xs) {
-              if (placed >= botTarget) break;
-              if (isInsideGlass(x, y)) {
-                const idx = y * GW + x;
-                if (grid[idx] === 0) {
-                  grid[idx] = 1;
-                  colorGrid[idx] = 1 + ((x * 5 + y * 11) % PALETTE.length);
-                  placed++;
-                }
-              }
-            }
+  // Suelta granos por el cuello: siempre en línea recta, el desvío solo depende de la inclinación
+  function release(n) {
+    const d = gDir;
+    for (let i = 0; i < n; i++) {
+      let found = -1;
+      search:
+      for (let k = 1; k < NECK - TOP - 2; k++) {
+        const y = NECK - d * k, w = Math.floor(hw[y]);
+        for (let dx = 0; dx <= w; dx++) {
+          for (const x of [59 - dx, 60 + dx]) {
+            if (x >= 0 && x < GW && g[y * GW + x]) { found = y * GW + x; break search; }
           }
         }
       }
+      if (found < 0) return;
+      const c = g[found]; g[found] = 0;
+      fall.push({ x: 59.5 + (Math.random() < 0.5 ? 0 : 1), y: NECK + 0.5 + d * i * 0.6, vx: 0, vy: d * 0.8, c });
+    }
+  }
 
-      function countSandInUpperChamber() {
-        let count = 0;
-        for (let y = TOP_CAP_Y + 1; y < NECK_Y; y++) {
-          const row = y * GW;
-          for (let x = 0; x < GW; x++) {
-            if (grid[row + x] === 1) count++;
-          }
+  function land(p) {
+    const cx = Math.floor(p.x), cy = Math.floor(p.y), d = gDir;
+    for (let up = 0; up < 9; up++) {
+      for (const o of [0, -1, 1, -2, 2]) {
+        if (free(cx + o, cy - d * up)) { g[(cy - d * up) * GW + cx + o] = p.c; return; }
+      }
+    }
+  }
+
+  function stepFall() {
+    const d = gDir, te = Math.abs(tilt) < 0.06 ? 0 : tilt, out = [];
+    for (const p of fall) {
+      p.vx = (p.vx + te * 0.1) * 0.99;
+      p.vy = Math.max(-3.2, Math.min(3.2, p.vy + d * 0.22));
+      const n = Math.max(1, Math.ceil(Math.abs(p.vy))), sx = p.vx / n, sy = p.vy / n;
+      let landed = false;
+      for (let k = 0; k < n; k++) {
+        let nx = p.x + sx;
+        const ny = p.y + sy, cy = Math.floor(ny);
+        if (!pass(Math.floor(nx), cy)) {
+          if (sx !== 0 && pass(Math.floor(p.x), cy)) { nx = p.x; p.vx = 0; }
+          else { landed = true; break; }
         }
-        return count;
+        p.x = nx; p.y = ny;
       }
+      if (landed) land(p); else out.push(p);
+    }
+    fall = out;
+  }
 
-      function countSandInLowerChamber() {
-        let count = fallingGrains.length;
-        for (let y = NECK_Y; y < BOT_CAP_Y; y++) {
-          const row = y * GW;
-          for (let x = 0; x < GW; x++) {
-            if (grid[row + x] === 1) count++;
-          }
-        }
-        return count;
+  // ---------- Render ----------
+  let cs = 1, dpr = 1;
+  function resize() {
+    const r = $('wrap').getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 3);
+    canvas.width = Math.max(10, Math.round(r.width * dpr));
+    canvas.height = Math.round(canvas.width * GH / GW);
+    cs = canvas.width / GW;
+  }
+  window.addEventListener('resize', resize);
+
+  function glassPath() {
+    ctx.beginPath();
+    for (let y = TOP; y <= BOT; y++) {
+      const px = (GW / 2 + hw[y]) * cs, py = y * cs;
+      y === TOP ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    for (let y = BOT; y >= TOP; y--) ctx.lineTo((GW / 2 - hw[y]) * cs, y * cs);
+    ctx.closePath();
+  }
+  function highlight(y0, y1, off) {
+    ctx.beginPath();
+    for (let y = y0; y <= y1; y++) {
+      const px = (GW / 2 - hw[y] + off) * cs, py = y * cs;
+      y === y0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  function cap(y) {
+    const w = (HWCAP * 2 + 8) * cs, h = 7 * cs, x = (canvas.width - w) / 2, py = y * cs;
+    const gr = ctx.createLinearGradient(0, py, 0, py + h);
+    gr.addColorStop(0, '#323a4c'); gr.addColorStop(1, '#171b26');
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, py, w, h, h / 2); else ctx.rect(x, py, w, h);
+    ctx.fillStyle = gr; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.lineWidth = dpr; ctx.stroke();
+  }
+
+  function render() {
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    glassPath();
+    const gg = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, h * 0.6);
+    gg.addColorStop(0, 'rgba(255,255,255,.07)'); gg.addColorStop(1, 'rgba(255,255,255,.02)');
+    ctx.fillStyle = gg; ctx.fill(); ctx.clip();
+
+    const sz = Math.ceil(cs);
+    for (let y = TOP + 1; y < BOT; y++) {
+      const row = y * GW, py = Math.floor(y * cs);
+      for (let x = 0; x < GW; x++) {
+        const c = g[row + x];
+        if (c) { ctx.fillStyle = PAL[c - 1]; ctx.fillRect(Math.floor(x * cs), py, sz, sz); }
       }
-
-      function canMoveTo(nx, ny, allowCrossNeck) {
-        if (!isInsideGlass(nx, ny)) return false;
-        if (!allowCrossNeck && ny >= NECK_Y) return false;
-        return grid[ny * GW + nx] === 0;
-      }
-
-      // Paso de física granular: ángulo de reposo bajo (~24°) para que la arena baje plana y natural
-      function stepSandPhysics(allowFlow, grainsToRelease) {
-        const gravDir = tiltX > 0.14 ? 1 : (tiltX < -0.14 ? -1 : 0);
-        const subSteps = 3; // Varios sub-pasos por frame para deslizamiento suave y sin paredes pegadas
-
-        for (let step = 0; step < subSteps; step++) {
-          for (let y = BOT_CAP_Y - 2; y > TOP_CAP_Y; y--) {
-            // Evitar que los granos crucen el cuello por sí solos; el caudal exacto lo controla el temporizador
-            if (y === NECK_Y - 1) continue;
-
-            const leftToRight = ((y + step) & 1) === 0;
-            for (let i = 1; i < GW - 1; i++) {
-              const x = leftToRight ? i : (GW - 1 - i);
-              const idx = y * GW + x;
-              if (grid[idx] !== 1) continue;
-
-              const col = colorGrid[idx];
-              const isUpper = y < NECK_Y;
-
-              // 1. Caída vertical directa
-              if (canMoveTo(x, y + 1, !isUpper)) {
-                grid[idx] = 0;
-                grid[(y + 1) * GW + x] = 1;
-                colorGrid[(y + 1) * GW + x] = col;
-                continue;
-              }
-
-              // 2. Deslizamiento diagonal en pendiente (1 celda)
-              const firstDir = gravDir !== 0 ? gravDir : (Math.random() < 0.5 ? -1 : 1);
-              const secondDir = -firstDir;
-
-              if (canMoveTo(x + firstDir, y + 1, !isUpper)) {
-                grid[idx] = 0;
-                grid[(y + 1) * GW + (x + firstDir)] = 1;
-                colorGrid[(y + 1) * GW + (x + firstDir)] = col;
-                continue;
-              }
-              if (canMoveTo(x + secondDir, y + 1, !isUpper)) {
-                grid[idx] = 0;
-                grid[(y + 1) * GW + (x + secondDir)] = 1;
-                colorGrid[(y + 1) * GW + (x + secondDir)] = col;
-                continue;
-              }
-
-              // 3. Deslizamiento extendido (2 celdas) para evitar embudos empinados pegados a las paredes
-              if (canMoveTo(x + firstDir, y, !isUpper) && canMoveTo(x + firstDir * 2, y + 1, !isUpper)) {
-                grid[idx] = 0;
-                grid[(y + 1) * GW + (x + firstDir * 2)] = 1;
-                colorGrid[(y + 1) * GW + (x + firstDir * 2)] = col;
-                continue;
-              }
-              if (canMoveTo(x + secondDir, y, !isUpper) && canMoveTo(x + secondDir * 2, y + 1, !isUpper)) {
-                grid[idx] = 0;
-                grid[(y + 1) * GW + (x + secondDir * 2)] = 1;
-                colorGrid[(y + 1) * GW + (x + secondDir * 2)] = col;
-                continue;
-              }
-
-              // 4. Si el dispositivo está muy inclinado, rodar horizontalmente sobre el montículo
-              if (Math.abs(tiltX) > 0.28 && Math.random() < Math.abs(tiltX) * 0.75) {
-                if (canMoveTo(x + gravDir, y, !isUpper)) {
-                  grid[idx] = 0;
-                  grid[y * GW + (x + gravDir)] = 1;
-                  colorGrid[y * GW + (x + gravDir)] = col;
-                }
-              }
-            }
-          }
-        }
-
-        // Liberar granos desde el cuello sincronizados con el tiempo restante
-        if (allowFlow && grainsToRelease > 0) {
-          let released = 0;
-          for (let searchY = NECK_Y - 1; searchY > TOP_CAP_Y + 2 && released < grainsToRelease; searchY--) {
-            const center = Math.floor(GW / 2);
-            const maxSpan = halfWidthTable[searchY];
-            for (let d = 0; d <= maxSpan && released < grainsToRelease; d++) {
-              const candidates = d === 0 ? [center] : [center - d, center + d];
-              for (const cx of candidates) {
-                if (released >= grainsToRelease) break;
-                const idx = searchY * GW + cx;
-                if (grid[idx] === 1) {
-                  const col = colorGrid[idx];
-                  grid[idx] = 0;
-                  colorGrid[idx] = 0;
-                  fallingGrains.push({
-                    x: GW / 2 + (Math.random() - 0.5) * 1.4,
-                    y: NECK_Y + 0.5,
-                    vx: tiltX * 0.85 + (Math.random() - 0.5) * 0.25,
-                    vy: 0.75 + Math.random() * 0.45,
-                    col
-                  });
-                  released++;
-                }
-              }
-            }
-          }
-        }
-
-        // Simulación balística de granos cayendo en el aire de la cámara inferior
-        const nextFalling = [];
-        for (let i = 0; i < fallingGrains.length; i++) {
-          const g = fallingGrains[i];
-          g.vx += tiltX * 0.14;
-          g.vy = Math.min(2.6, g.vy + 0.12);
-          g.x += g.vx;
-          g.y += g.vy;
-
-          const gy = Math.floor(g.y);
-          const hw = gy >= 0 && gy < GH ? halfWidthTable[gy] : 2;
-          const minX = GW / 2 - hw + 1;
-          const maxX = GW / 2 + hw - 1;
-          if (g.x < minX) { g.x = minX; g.vx *= -0.25; }
-          if (g.x > maxX) { g.x = maxX; g.vx *= -0.25; }
-
-          const gx = Math.round(g.x);
-          const checkY = Math.min(BOT_CAP_Y - 1, Math.floor(g.y));
-
-          if (checkY >= BOT_CAP_Y - 1 || (checkY > NECK_Y + 1 && grid[checkY * GW + gx] === 1)) {
-            let placed = false;
-            for (let sy = Math.min(BOT_CAP_Y - 1, checkY); sy > NECK_Y + 1 && !placed; sy--) {
-              const offsets = [0, -1, 1, -2, 2, -3, 3];
-              for (const ox of offsets) {
-                const tx = gx + ox;
-                if (isInsideGlass(tx, sy) && grid[sy * GW + tx] === 0) {
-                  grid[sy * GW + tx] = 1;
-                  colorGrid[sy * GW + tx] = g.col;
-                  placed = true;
-                  break;
-                }
-              }
-            }
-            if (!placed) {
-              nextFalling.push(g);
-            }
-          } else {
-            nextFalling.push(g);
-          }
-        }
-        fallingGrains = nextFalling;
-      }
-
-      // =========================================================
-      // 4. RENDERIZADO DEL RELOJ DE ARENA EN CANVAS
-      // =========================================================
-      function traceGlassPath(ctx, w, h) {
-        const scaleX = w / GW;
-        const scaleY = h / GH;
-        ctx.beginPath();
-        for (let y = TOP_CAP_Y; y <= BOT_CAP_Y; y++) {
-          const xRight = (GW / 2 + halfWidthTable[y]) * scaleX;
-          const py = y * scaleY;
-          if (y === TOP_CAP_Y) ctx.moveTo(xRight, py);
-          else ctx.lineTo(xRight, py);
-        }
-        for (let y = BOT_CAP_Y; y >= TOP_CAP_Y; y--) {
-          const xLeft = (GW / 2 - halfWidthTable[y]) * scaleX;
-          const py = y * scaleY;
-          ctx.lineTo(xLeft, py);
-        }
-        ctx.closePath();
-      }
-
-      function renderHourglass() {
-        const w = canvas.width;
-        const h = canvas.height;
-        const scaleX = w / GW;
-        const scaleY = h / GH;
-
-        ctx.clearRect(0, 0, w, h);
-
-        // 1. Interior translúcido del vidrio
-        ctx.save();
-        traceGlassPath(ctx, w, h);
-        const glassGrad = ctx.createLinearGradient(0, 0, w, h);
-        glassGrad.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
-        glassGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.018)');
-        glassGrad.addColorStop(1, 'rgba(255, 255, 255, 0.045)');
-        ctx.fillStyle = glassGrad;
-        ctx.fill();
-        ctx.clip();
-
-        // 2. Granos asentados
-        const grainW = Math.ceil(scaleX);
-        const grainH = Math.ceil(scaleY);
-
-        for (let y = TOP_CAP_Y + 1; y < BOT_CAP_Y; y++) {
-          const row = y * GW;
-          const py = Math.floor(y * scaleY);
-          for (let x = 0; x < GW; x++) {
-            const cIdx = colorGrid[row + x];
-            if (cIdx > 0) {
-              ctx.fillStyle = PALETTE[cIdx - 1];
-              ctx.fillRect(Math.floor(x * scaleX), py, grainW, grainH);
-            }
-          }
-        }
-
-        // 3. Granos en caída libre
-        for (let i = 0; i < fallingGrains.length; i++) {
-          const g = fallingGrains[i];
-          ctx.fillStyle = PALETTE[(g.col - 1) % PALETTE.length];
-          ctx.fillRect(Math.floor(g.x * scaleX), Math.floor(g.y * scaleY), grainW, grainH);
-        }
-
-        // 4. Reflejo curvo interno
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-        ctx.lineWidth = 3;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(w * 0.25, h * 0.15);
-        ctx.quadraticCurveTo(w * 0.16, h * 0.23, w * 0.24, h * 0.32);
-        ctx.stroke();
-
-        ctx.restore();
-
-        // 5. Contorno del cristal
-        ctx.save();
-        traceGlassPath(ctx, w, h);
-        ctx.strokeStyle = 'rgba(220, 226, 235, 0.34)';
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
-        ctx.restore();
-
-        // 6. Tapas superior e inferior modernas
-        const capWidth = (halfWidthTable[TOP_CAP_Y] * 2 + 16) * scaleX;
-        const capX = (w - capWidth) / 2;
-        const capH = 12;
-
-        drawCap(ctx, capX, TOP_CAP_Y * scaleY - capH + 2, capWidth, capH);
-        drawCap(ctx, capX, BOT_CAP_Y * scaleY - 2, capWidth, capH);
-      }
-
-      function drawCap(ctx, x, y, w, h) {
-        const r = h / 2;
-        const grad = ctx.createLinearGradient(x, y, x, y + h);
-        grad.addColorStop(0, '#3a3f4b');
-        grad.addColorStop(0.5, '#262a33');
-        grad.addColorStop(1, '#181a20');
-
-        ctx.beginPath();
-        ctx.roundRect(x, y, w, h, r);
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-
-      // =========================================================
-      // 5. SONIDO DE ALARMA (WEB AUDIO API)
-      // =========================================================
-      let audioCtx = null;
-      let alarmInterval = null;
-
-      function ensureAudio() {
-        if (!audioCtx) {
-          const AudioContext = window.AudioContext || window.webkitAudioContext;
-          if (AudioContext) audioCtx = new AudioContext();
-        }
-        if (audioCtx && audioCtx.state === 'suspended') {
-          audioCtx.resume();
-        }
-      }
-
-      function playChime() {
-        ensureAudio();
-        if (!audioCtx) return;
-        const now = audioCtx.currentTime;
-        const notes = [587.33, 880, 1174.66];
-        notes.forEach((freq, idx) => {
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now + idx * 0.12);
-          gain.gain.setValueAtTime(0.0001, now + idx * 0.12);
-          gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.12 + 0.03);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.12 + 0.85);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start(now + idx * 0.12);
-          osc.stop(now + idx * 0.12 + 0.9);
-        });
-      }
-
-      function triggerAlarm() {
-        state = 'ALARM';
-        alarmOverlay.classList.add('active');
-        playChime();
-        if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 450]);
-        alarmInterval = setInterval(() => {
-          playChime();
-          if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
-        }, 1800);
-      }
-
-      function stopAlarm() {
-        clearInterval(alarmInterval);
-        alarmInterval = null;
-        alarmOverlay.classList.remove('active');
-        resetToInitial();
-      }
-
-      btnDismissAlarm.addEventListener('click', stopAlarm);
-
-      // =========================================================
-      // 6. SENSORES DE MOVIMIENTO, INCLINACIÓN Y VOLTEO 180°
-      // =========================================================
-      function flipHourglassAndInvertTime() {
-        if (flipCooldown > 0) return;
-        flipCooldown = 1200;
-
-        isUpsideDown = !isUpsideDown;
-        canvasWrapper.style.transform = isUpsideDown ? 'rotate(180deg)' : 'rotate(0deg)';
-
-        // Invertir la arena entre la cámara superior e inferior
-        const newGrid = new Uint8Array(GW * GH);
-        const newColor = new Uint8Array(GW * GH);
-
-        for (let y = TOP_CAP_Y + 1; y < BOT_CAP_Y; y++) {
-          const mirrorY = GH - 1 - y;
-          if (mirrorY <= TOP_CAP_Y || mirrorY >= BOT_CAP_Y) continue;
-          for (let x = 0; x < GW; x++) {
-            const mirrorX = GW - 1 - x;
-            const srcIdx = y * GW + x;
-            if (grid[srcIdx] === 1 && isInsideGlass(mirrorX, mirrorY)) {
-              newGrid[mirrorY * GW + mirrorX] = 1;
-              newColor[mirrorY * GW + mirrorX] = colorGrid[srcIdx];
-            }
-          }
-        }
-
-        // Granos en el aire pasan a la nueva cámara superior
-        for (const g of fallingGrains) {
-          const mx = Math.round(GW - 1 - g.x);
-          const my = Math.round(GH - 1 - g.y);
-          for (let sy = Math.min(NECK_Y - 2, my); sy > TOP_CAP_Y + 3; sy--) {
-            if (isInsideGlass(mx, sy) && newGrid[sy * GW + mx] === 0) {
-              newGrid[sy * GW + mx] = 1;
-              newColor[sy * GW + mx] = g.col;
-              break;
-            }
-          }
-        }
-
-        grid.set(newGrid);
-        colorGrid.set(newColor);
-        fallingGrains = [];
-
-        // Invertir el tiempo restante si está en marcha o pausado
-        if (state === 'RUNNING' || state === 'PAUSED') {
-          const elapsed = totalDurationMs - remainingMs;
-          remainingMs = Math.max(0, Math.min(totalDurationMs, elapsed));
-          updateHudText();
-        }
-      }
-
-      function handleDeviceMotion(event) {
-        const acc = event.accelerationIncludingGravity;
-        if (!acc || acc.x === null || acc.y === null) return;
-
-        // En iOS/Android vertical normal: acc.y ≈ -9.8; boca abajo: acc.y ≈ +9.8
-        const normX = Math.max(-1, Math.min(1, acc.x / 7.5));
-        targetTiltX = isUpsideDown ? -normX : normX;
-
-        if (!isUpsideDown && acc.y > 6.8) {
-          flipHourglassAndInvertTime();
-        } else if (isUpsideDown && acc.y < -6.8) {
-          flipHourglassAndInvertTime();
-        }
-      }
-
-      function enableMotionSensors() {
-        if (sensorEnabled) return;
-        if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-          DeviceMotionEvent.requestPermission()
-            .then((response) => {
-              if (response === 'granted') {
-                sensorEnabled = true;
-                window.addEventListener('devicemotion', handleDeviceMotion);
-                sensorBtn.classList.add('hidden');
-              }
-            })
-            .catch(() => {});
-        } else if ('DeviceMotionEvent' in window) {
-          sensorEnabled = true;
-          window.addEventListener('devicemotion', handleDeviceMotion);
-          sensorBtn.classList.add('hidden');
-        }
-      }
-
-      // Mostrar botón discreto solo si iOS requiere permiso explícito antes de tocar Comenzar
-      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-        sensorBtn.classList.remove('hidden');
-        sensorBtn.addEventListener('click', enableMotionSensors);
-      } else {
-        enableMotionSensors();
-      }
-
-      // =========================================================
-      // 7. INTERACCIÓN DE MANTENER PRESIONADO (SIN PAUSAR EL TIEMPO)
-      // =========================================================
-      function formatTime(ms) {
-        const totalSeconds = Math.ceil(Math.max(0, ms) / 1000);
-        const hrs = Math.floor(totalSeconds / 3600);
-        const mins = Math.floor((totalSeconds % 3600) / 60);
-        const secs = totalSeconds % 60;
-        if (hrs > 0) {
-          return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-        }
-        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-      }
-
-      function updateHudText() {
-        hudDigits.textContent = formatTime(remainingMs);
-      }
-
-      function startHolding(e) {
-        if (e.cancelable) e.preventDefault();
-        isHoldingClock = true;
-        updateHudText();
-        timeHud.classList.add('visible');
-      }
-
-      function stopHolding() {
-        isHoldingClock = false;
-        timeHud.classList.remove('visible');
-      }
-
-      hourglassStage.addEventListener('pointerdown', startHolding);
-      window.addEventListener('pointerup', stopHolding);
-      window.addEventListener('pointercancel', stopHolding);
-
-      // =========================================================
-      // 8. TRANSICIONES DE ESTADO Y BOTONES
-      // =========================================================
-      function updateUIForState() {
-        if (state === 'IDLE') {
-          pickerSection.classList.remove('hidden');
-          activeControlsArea.classList.add('hidden');
-        } else if (state === 'RUNNING') {
-          pickerSection.classList.add('hidden');
-          activeControlsArea.classList.remove('hidden');
-          runningButtons.classList.remove('hidden');
-          pausedButtons.classList.add('hidden');
-        } else if (state === 'PAUSED') {
-          pickerSection.classList.add('hidden');
-          activeControlsArea.classList.remove('hidden');
-          runningButtons.classList.add('hidden');
-          pausedButtons.classList.remove('hidden');
-        }
-      }
-
-      function startTimer() {
-        ensureAudio();
-        enableMotionSensors();
-        enforceMinimumDuration();
-        syncDurationFromWheels();
-
-        isUpsideDown = false;
-        canvasWrapper.style.transform = 'rotate(0deg)';
-        fillInitialSand(1);
-        state = 'RUNNING';
-        updateUIForState();
-      }
-
-      function pauseTimer() {
-        if (state !== 'RUNNING') return;
-        state = 'PAUSED';
-        updateUIForState();
-      }
-
-      function resumeTimer() {
-        if (state !== 'PAUSED') return;
-        ensureAudio();
-        state = 'RUNNING';
-        updateUIForState();
-      }
-
-      function stopTimer() {
-        isUpsideDown = false;
-        canvasWrapper.style.transform = 'rotate(0deg)';
-        syncDurationFromWheels();
-        fillInitialSand(1);
-        state = 'IDLE';
-        updateUIForState();
-      }
-
-      function resetToInitial() {
-        isUpsideDown = false;
-        canvasWrapper.style.transform = 'rotate(0deg)';
-
-        selectedHours = 0;
-        selectedMinutes = 0;
-        selectedSeconds = MIN_SECONDS;
-
-        hoursWheel.scrollTop = 0;
-        minutesWheel.scrollTop = 0;
-        secondsWheel.scrollTop = MIN_SECONDS * ITEM_HEIGHT;
-
-        totalDurationMs = MIN_SECONDS * 1000;
-        remainingMs = totalDurationMs;
-        updateHudText();
-        fillInitialSand(1);
-
-        state = 'IDLE';
-        updateUIForState();
-      }
-
-      btnStart.addEventListener('click', startTimer);
-      btnPause.addEventListener('click', pauseTimer);
-      btnResume.addEventListener('click', resumeTimer);
-      btnStop.addEventListener('click', stopTimer);
-      btnReset.addEventListener('click', resetToInitial);
-
-      // =========================================================
-      // 9. BUCLE PRINCIPAL DE ANIMACIÓN
-      // =========================================================
-      function loop(now) {
-        const dt = Math.min(50, now - lastFrameTime);
-        lastFrameTime = now;
-
-        if (flipCooldown > 0) flipCooldown = Math.max(0, flipCooldown - dt);
-        tiltX += (targetTiltX - tiltX) * 0.16;
-
-        let grainsToRelease = 0;
-
-        if (state === 'RUNNING') {
-          remainingMs = Math.max(0, remainingMs - dt);
-          if (isHoldingClock) updateHudText();
-
-          const targetRemainingRatio = remainingMs / totalDurationMs;
-          const desiredUpperGrains = Math.round(MAX_SAND_GRAINS * targetRemainingRatio);
-          const currentUpperGrains = countSandInUpperChamber();
-
-          if (currentUpperGrains > desiredUpperGrains) {
-            grainsToRelease = Math.min(18, currentUpperGrains - desiredUpperGrains);
-          }
-
-          if (remainingMs <= 0) {
-            const upperLeft = countSandInUpperChamber();
-            if (upperLeft > 0) {
-              grainsToRelease = Math.min(24, upperLeft);
-            } else if (fallingGrains.length === 0) {
-              triggerAlarm();
-            }
-          }
-        }
-
-        stepSandPhysics(state === 'RUNNING', grainsToRelease);
-        renderHourglass();
-        requestAnimationFrame(loop);
-      }
-
-      // Inicialización inmediata
-      fillInitialSand(1);
-      updateHudText();
-      updateUIForState();
-      requestAnimationFrame(loop);
-    })();
-  </script>
+    }
+    for (const p of fall) { ctx.fillStyle = PAL[p.c - 1]; ctx.fillRect(Math.floor(p.x * cs), Math.floor(p.y * cs), sz, sz); }
+
+    ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 3 * dpr; ctx.lineCap = 'round';
+    const yW = NECK - Math.round(FUNNEL * (NECK - TOP));
+    highlight(TOP + 8, yW - 3, 3);
+    highlight(2 * NECK - yW + 3, BOT - 8, 3);
+    ctx.restore();
+
+    ctx.save(); glassPath();
+    ctx.strokeStyle = 'rgba(205,212,225,.42)'; ctx.lineWidth = 2 * dpr; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.restore();
+    cap(TOP - 6); cap(BOT);
+  }
+
+  // ---------- Alarma ----------
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function chime() {
+    ensureAudio(); if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    [587.33, 880, 1174.66].forEach((f, i) => {
+      const o = audioCtx.createOscillator(), gn = audioCtx.createGain(), t = now + i * 0.12;
+      o.type = 'sine'; o.frequency.setValueAtTime(f, t);
+      gn.gain.setValueAtTime(0.0001, t);
+      gn.gain.exponentialRampToValueAtTime(0.18, t + 0.03);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+      o.connect(gn); gn.connect(audioCtx.destination); o.start(t); o.stop(t + 0.9);
+    });
+  }
+  function triggerAlarm() {
+    state = 'ALARM';
+    $('alarmOverlay').classList.add('active');
+    chime();
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 450]);
+    alarmInterval = setInterval(() => { chime(); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); }, 1800);
+  }
+  $('btnDismissAlarm').addEventListener('click', () => {
+    clearInterval(alarmInterval); alarmInterval = null;
+    $('alarmOverlay').classList.remove('active');
+    resetToInitial();
+  });
+
+  // ---------- Sensores ----------
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x == null || a.y == null) return;
+    const ax = isIOS ? a.x : -a.x;      // + = lado derecho de la pantalla más bajo
+    const ay = isIOS ? -a.y : a.y;      // + = móvil en vertical normal
+    targetTilt = Math.max(-1, Math.min(1, ax / 6));
+    if (ay < -6.5) deviceFlipped = true; else if (ay > 6.5) deviceFlipped = false;
+  }
+  function enableSensors() {
+    if (sensorEnabled) return;
+    const DM = window.DeviceMotionEvent;
+    if (DM && typeof DM.requestPermission === 'function') {
+      DM.requestPermission().then(r => {
+        if (r === 'granted') { sensorEnabled = true; window.addEventListener('devicemotion', onMotion); $('sensorBtn').classList.add('hidden'); }
+      }).catch(() => {});
+    } else if (DM) {
+      sensorEnabled = true; window.addEventListener('devicemotion', onMotion); $('sensorBtn').classList.add('hidden');
+    }
+  }
+  if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') {
+    $('sensorBtn').classList.remove('hidden');
+    $('sensorBtn').addEventListener('click', enableSensors);
+  } else enableSensors();
+
+  // ---------- HUD (mantener presionado) ----------
+  function formatTime(ms) {
+    const t = Math.ceil(Math.max(0, ms) / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    const p = n => String(n).padStart(2, '0');
+    return h > 0 ? `${p(h)}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+  }
+  function updateHud() { hudDigits.textContent = formatTime(remainingMs); }
+  $('stage').addEventListener('pointerdown', e => { if (e.cancelable) e.preventDefault(); holding = true; updateHud(); hud.classList.add('visible'); });
+  const stopHold = () => { holding = false; hud.classList.remove('visible'); };
+  window.addEventListener('pointerup', stopHold);
+  window.addEventListener('pointercancel', stopHold);
+
+  // ---------- Estados ----------
+  function updateUI() {
+    const idle = state === 'IDLE';
+    $('pickerSection').classList.toggle('hidden', !idle);
+    $('activeControls').classList.toggle('hidden', idle);
+    $('runningButtons').classList.toggle('hidden', state === 'PAUSED');
+    $('pausedButtons').classList.toggle('hidden', state !== 'PAUSED');
+  }
+  function startTimer() {
+    ensureAudio(); enableSensors(); enforceMin(); syncDuration();
+    fillSand(); state = 'RUNNING'; updateUI();
+  }
+  function stopTimer() {
+    state = 'IDLE'; fillSand(); syncDuration(); updateUI(); restoreWheels();
+  }
+  function resetToInitial() {
+    selH = 0; selM = 0; selS = MIN_SECONDS;
+    state = 'IDLE'; fillSand(); syncDuration(); updateUI(); restoreWheels();
+  }
+  $('btnStart').addEventListener('click', startTimer);
+  $('btnPause').addEventListener('click', () => { if (state === 'RUNNING') { state = 'PAUSED'; updateUI(); } });
+  $('btnResume').addEventListener('click', () => { if (state === 'PAUSED') { ensureAudio(); state = 'RUNNING'; updateUI(); } });
+  $('btnStop').addEventListener('click', stopTimer);
+  $('btnReset').addEventListener('click', resetToInitial);
+
+  // ---------- Bucle ----------
+  function loop(now) {
+    const dt = Math.min(50, now - lastFrame); lastFrame = now;
+    tilt += (targetTilt - tilt) * 0.15;
+    gDir = (state === 'RUNNING' || state === 'PAUSED') && deviceFlipped ? -1 : 1;
+
+    if (state === 'RUNNING') {
+      relAcc += N * dt / totalDurationMs;
+      const n = Math.floor(relAcc);
+      if (n > 0) { relAcc -= n; release(n); }
+    }
+    stepCA();
+    stepFall();
+
+    if (state === 'RUNNING') {
+      const src = countSrc();
+      remainingMs = totalDurationMs * src / N;      // el tiempo sale de la arena que queda arriba
+      if (holding) updateHud();
+      if (src === 0 && fall.length === 0) triggerAlarm();
+    }
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  resize();
+  fillSand(); updateHud(); updateUI();
+  requestAnimationFrame(loop);
+})();
+</script>
 </body>
 </html>
